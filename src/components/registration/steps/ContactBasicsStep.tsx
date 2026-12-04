@@ -389,10 +389,11 @@ export const ContactBasicsStep = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phoneCountryCode]);
 
-  // EU visitors otherwise start on +1 and their number is rejected with no
-  // hint. Only seed while the phone is untouched and still on the default.
+  // EU and UK visitors otherwise start on +1 and their number is rejected
+  // with no hint. Only seed while the phone is untouched and still on the
+  // default.
   useEffect(() => {
-    if (!geoCountry || !isEuCountry(geoCountry)) return;
+    if (!geoCountry || !(isEuCountry(geoCountry) || geoCountry === "UK")) return;
     if (String(phoneNumber ?? "").trim()) return;
     if (String(phoneCountryCode ?? "").toLowerCase() !== "us") return;
     const match = countryCodes.find((c) => c.country === geoCountry);

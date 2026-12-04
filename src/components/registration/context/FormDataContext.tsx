@@ -328,6 +328,14 @@ export function FormDataProvider({
             message: result.error,
           });
         }
+        // Resubmitting can't fix an invalid number, so take the applicant
+        // back to the phone field instead of leaving them on "Try again".
+        if (isPhoneInvalid) {
+          setServerErrorField((prev) => ({
+            field: "phoneNumber" as ValidFieldNames,
+            bump: (prev?.bump ?? 0) + 1,
+          }));
+        }
         setError("root.form", {
           type: "server",
           message: result.error,
