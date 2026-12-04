@@ -252,7 +252,7 @@ export function AuthFooter({
   // Duplicate-account pre-flight. Checks BOTH email and phone (Shopify) so a
   // conflict is surfaced before the user walks into the faux "assessing"
   // animation or the late password step and hits a hard server error there.
-  type PreflightConflict = { field: "email" | "phoneNumber"; message: string };
+  type PreflightConflict = { field: "email" | "phoneNumber"; message: string; invalid?: boolean };
   const runConflictPreflight = useCallback(async (): Promise<PreflightConflict | null> => {
     const email = normalizeEmailInput((watch("email") as string | undefined) ?? "").toLowerCase();
     const phoneNumber = String(watch("phoneNumber") ?? "");
@@ -277,8 +277,15 @@ export function AuthFooter({
 
     const phoneData =
       phoneRes && !phoneRes.error
-        ? (phoneRes.data as { inUse?: boolean; maskedEmail?: string } | undefined)
+        ? (phoneRes.data as { valid?: boolean; inUse?: boolean; maskedEmail?: string } | undefined)
         : undefined;
+    // create-customer rejects the same numbers, so stop here rather than
+    // let the applicant reach the password step and fail there.
+    if (phoneData?.valid === false) {
+      const message = "Please enter a valid phone number.";
+      setError("phoneNumber", { type: "manual", message });
+      return { field: "phoneNumber", message, invalid: true };
+    }
     if (phoneData?.inUse) {
       const message = phoneData.maskedEmail
         ? `This phone already has an account under ${phoneData.maskedEmail}.`
@@ -401,9 +408,15 @@ export function AuthFooter({
             return;
           }
           if (conflict.field === "phoneNumber") {
-            toast.error("This phone number is already in use", {
-              description: "Please use a different number or sign in to the existing account.",
-            });
+            if (conflict.invalid) {
+              toast.error("Please check your phone number", {
+                description: "This number doesn't look valid for the selected country.",
+              });
+            } else {
+              toast.error("This phone number is already in use", {
+                description: "Please use a different number or sign in to the existing account.",
+              });
+            }
             shakeMissingFields(["phoneNumber"]);
           }
         })
@@ -425,6 +438,10 @@ export function AuthFooter({
             setEmailConflict(null);
             setSubmitError(null);
             goToNextStep();
+            return;
+          }
+          if (conflict.invalid) {
+            goToStep("contact-basics");
             return;
           }
           setSubmitError({
@@ -452,6 +469,10 @@ export function AuthFooter({
         .then((conflict) => {
           if (!conflict) {
             continueAfterCheck();
+            return;
+          }
+          if (conflict.invalid) {
+            goToStep("contact-basics");
             return;
           }
           setSubmitError({

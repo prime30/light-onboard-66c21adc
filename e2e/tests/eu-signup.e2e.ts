@@ -178,8 +178,6 @@ test.describe("EU copy", () => {
 test.describe("UK signup", () => {
   async function fillUkContact(app: FrameLocator, accountType: RegExp) {
     await pickAccountType(app, accountType);
-    await phoneTrigger(app).click();
-    await app.getByRole("option", { name: /\+44/ }).click();
     await expect(phoneTrigger(app)).toHaveText("+44");
     await app.getByLabel("Legal First Name*").fill("Amelia");
     await app.getByLabel("Legal Last Name*").fill("Clarke");
@@ -221,5 +219,34 @@ test.describe("UK signup", () => {
     expect(data.phoneCountryCode).toBe("+44");
     expect(data.phoneNumber).toBe("07911 123456");
     expect(data.qualification).toBeTruthy();
+  });
+
+  test("a number check-phone calls invalid is stopped on contact basics", async ({ harness, page }) => {
+    const app = await openSignup(harness, page, "GB");
+    harness.fake("check-phone", { body: { valid: false, inUse: false } });
+    await fillUkContact(app, /Salon owner/);
+    await app.getByRole("button", { name: /^Continue/ }).click({ force: true });
+    await expect(app.getByText("Please enter a valid phone number.").first()).toBeVisible();
+    await expect(app.getByRole("heading", { level: 1, name: /Where is your business located/i })).toHaveCount(0);
+  });
+
+  test("a server phone rejection at submit returns to the phone field", async ({ harness, page }) => {
+    harness.fake("public-app-flags", SHORT_FLOW);
+    harness.fake("check-email", { body: { exists: false } });
+    harness.fake("check-phone", { body: { valid: true, inUse: false } });
+    harness.fake("create-customer", {
+      status: 400,
+      body: { success: false, statusCode: 400, message: "PHONE_INVALID", errorMessage: ["Please enter a valid phone number."], actions: [] },
+    });
+    await geo(page, "GB");
+    const app = await harness.open("/auth");
+    await fillUkContact(app, /Licensed stylist/);
+    await app.getByRole("button", { name: /^Continue/ }).click();
+    await app.locator("#password").fill("Sturdy-Pass-2026");
+    await app.locator("#confirmPassword").fill("Sturdy-Pass-2026");
+    await app.getByRole("button", { name: /^(Continue|Submit application|Create account)/ }).last().click();
+
+    await expect(app.locator('input[name="phoneNumber"]')).toBeVisible({ timeout: 20_000 });
+    await expect(app.getByText("Please enter a valid phone number.").first()).toBeVisible();
   });
 });
