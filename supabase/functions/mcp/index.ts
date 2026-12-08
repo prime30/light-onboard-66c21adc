@@ -3,10 +3,10 @@
 // supabase function: mcp
 // Bundled from src/lib/mcp/index.ts by @lovable.dev/mcp-js.
 // src/lib/mcp/index.ts
-import { auth, defineMcp } from "npm:@lovable.dev/mcp-js@0.26.2";
+import { auth, defineMcp } from "npm:@lovable.dev/mcp-js@0.26.3";
 
 // src/lib/mcp/tools/get-my-registration.ts
-import { defineTool } from "npm:@lovable.dev/mcp-js@0.26.2";
+import { defineTool } from "npm:@lovable.dev/mcp-js@0.26.3";
 
 // src/lib/mcp/supabase.ts
 import { createClient } from "npm:@supabase/supabase-js@^2.89.0";
@@ -85,7 +85,7 @@ var get_my_registration_default = defineTool({
 });
 
 // src/lib/mcp/tools/list-my-marketing-consent.ts
-import { defineTool as defineTool2 } from "npm:@lovable.dev/mcp-js@0.26.2";
+import { defineTool as defineTool2 } from "npm:@lovable.dev/mcp-js@0.26.3";
 var list_my_marketing_consent_default = defineTool2({
   name: "list_my_marketing_consent",
   title: "List my marketing consent",
@@ -115,7 +115,7 @@ var list_my_marketing_consent_default = defineTool2({
 });
 
 // src/lib/mcp/tools/update-my-communication-preferences.ts
-import { defineTool as defineTool3, ToolError } from "npm:@lovable.dev/mcp-js@0.26.2";
+import { defineTool as defineTool3, ToolError } from "npm:@lovable.dev/mcp-js@0.26.3";
 import { z } from "npm:zod@^4.4.3";
 var update_my_communication_preferences_default = defineTool3({
   name: "update_my_communication_preferences",
@@ -179,5 +179,5 @@ var mcp_default = defineMcp({
 });
 
 // lovable-mcp-supabase-entry.ts
-import { createSupabaseHandler } from "npm:@lovable.dev/mcp-js@0.26.2/stacks/supabase";
+import { createSupabaseHandler } from "npm:@lovable.dev/mcp-js@0.26.3/stacks/supabase";
 Deno.serve(createSupabaseHandler(mcp_default, { functionName: "mcp" }));
