@@ -5,7 +5,7 @@ import { parsePhoneNumberFromString } from "npm:libphonenumber-js@1.11.0";
 // CORS headers
 // Bumped by every PR that changes this function, so a probe can tell which
 // version is live (GitHub merges do not redeploy functions).
-const FUNCTION_VERSION = "UK-20261124";
+const FUNCTION_VERSION = "BIZMETA-20261208";
 
 // EU member states. Keep in sync with the `group: "eu"` entries in
 // src/data/locations.ts (edge functions cannot import src/).
@@ -386,6 +386,18 @@ async function shopifyFetch(input: string | URL, init?: RequestInit): Promise<Re
   console.warn(`Shopify 429 - retrying after ${waitMs}ms`);
   await new Promise((r) => setTimeout(r, waitMs));
   return fetch(input, init);
+}
+
+function composeBusinessAddress(
+  street: unknown,
+  suite: unknown,
+  city: unknown,
+  state: unknown,
+  zip: unknown
+): string {
+  const line1 = [street, suite].map((p) => String(p || "").trim()).filter(Boolean).join(", ");
+  const tail = [state, zip].map((p) => String(p || "").trim()).filter(Boolean).join(" ");
+  return [line1, String(city || "").trim(), tail].filter(Boolean).join(", ");
 }
 
 // Run a non-critical task after the response is sent, when the edge
@@ -2640,6 +2652,41 @@ Deno.serve(async (req: Request) => {
       customer.zip_code
     );
 
+    const businessMetafields: Array<{ namespace: string; key: string; type: string; value: string }> = [];
+    if (
+      (customer.account_type === "professional" || customer.account_type === "salon") &&
+      String(customer.business_address ?? "").trim()
+    ) {
+      const businessState = String(customer.province_code ?? "").trim().toUpperCase();
+      const candidates = [
+        { key: "business_name", type: "single_line_text_field", value: customer.business_name },
+        { key: "business_street", type: "single_line_text_field", value: customer.business_address },
+        { key: "business_suite", type: "single_line_text_field", value: customer.suite_number },
+        { key: "business_city", type: "single_line_text_field", value: customer.city },
+        { key: "business_state", type: "single_line_text_field", value: businessState },
+        { key: "business_zip", type: "single_line_text_field", value: customer.zip_code },
+        {
+          key: "business_country",
+          type: "single_line_text_field",
+          value: String(customer.country_code ?? "").trim().toUpperCase(),
+        },
+        {
+          key: "business_address",
+          type: "multi_line_text_field",
+          value: composeBusinessAddress(
+            customer.business_address,
+            customer.suite_number,
+            customer.city,
+            businessState,
+            customer.zip_code
+          ),
+        },
+      ];
+      for (const field of candidates) {
+        const value = String(field.value ?? "").trim();
+        if (value) businessMetafields.push({ namespace: "custom", key: field.key, type: field.type, value });
+      }
+    }
 
     const needsShopifyUpdate =
       !!shopifyCustomerId &&
@@ -2651,7 +2698,8 @@ Deno.serve(async (req: Request) => {
         !!customer.last_name ||
         !!customerPhone ||
         !!applicationNote ||
-        hasNativeAddress);
+        hasNativeAddress ||
+        businessMetafields.length > 0);
 
 
     // Defensive log: catch the case where a soft-merge produced no
@@ -2766,8 +2814,55 @@ Deno.serve(async (req: Request) => {
             ? Array.from(new Set([...mergedTags, REGISTRATION_SMS_OPTIN_TAG]))
             : mergedTags;
 
+          let businessMetafieldsToWrite = businessMetafields;
+          let businessMetafieldsSkipped: string | null = null;
+          if (businessMetafieldsToWrite.length > 0) {
+            try {
+              const metafieldsRes = await shopifyFetch(
+                `https://${shopifyDomain}/admin/api/2024-10/customers/${shopifyCustomerId}/metafields.json?namespace=custom`,
+                {
+                  method: "GET",
+                  headers: {
+                    "X-Shopify-Access-Token": shopifyAdminToken,
+                    "Content-Type": "application/json",
+                  },
+                }
+              );
+              if (!metafieldsRes.ok) {
+                businessMetafieldsSkipped = `metafields_get_http_${metafieldsRes.status}`;
+                businessMetafieldsToWrite = [];
+                console.warn("Could not fetch Shopify customer metafields; skipping business metafields:", metafieldsRes.status);
+              } else {
+                const existingMetafields = await metafieldsRes.json();
+                const hasListingAddress = Array.isArray(existingMetafields?.metafields) &&
+                  existingMetafields.metafields.some(
+                    (field: { key?: unknown; value?: unknown }) =>
+                      field?.key === "business_street" && String(field?.value ?? "").trim()
+                  );
+                if (hasListingAddress) {
+                  businessMetafieldsSkipped = "existing_business_street";
+                  businessMetafieldsToWrite = [];
+                }
+              }
+            } catch (metafieldsErr) {
+              businessMetafieldsSkipped = "metafields_get_failed";
+              businessMetafieldsToWrite = [];
+              console.warn("Shopify customer metafields fetch failed; skipping business metafields:", metafieldsErr);
+            }
+          } else {
+            businessMetafieldsSkipped =
+              customer.account_type === "professional" || customer.account_type === "salon"
+                ? "missing_business_address"
+                : "not_professional_or_salon";
+          }
+          console.log("[create-customer] business metafields", {
+            written: businessMetafieldsToWrite.map((field) => field.key),
+            skipped: businessMetafieldsSkipped,
+          });
+
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const customerUpdate: Record<string, any> = { id: shopifyCustomerId };
+          if (businessMetafieldsToWrite.length > 0) customerUpdate.metafields = businessMetafieldsToWrite;
 
           // Native identity fields - always mirror so the Shopify record
           // isn't blank regardless of Helium field-mapping config.
@@ -2835,7 +2930,8 @@ Deno.serve(async (req: Request) => {
             );
 
           let smsTagWritten = canCollectSms;
-          let updRes = await putCustomer(customerUpdate);
+          let lastUpdatePayload: Record<string, unknown> = customerUpdate;
+          let updRes = await putCustomer(lastUpdatePayload);
           let updResBodyText = "";
 
           if (!updRes.ok) {
@@ -2853,10 +2949,26 @@ Deno.serve(async (req: Request) => {
               const { phone: _p, sms_marketing_consent: _s, tags: _t, ...retryPayload } = customerUpdate;
               if (newTags.length > 0) retryPayload.tags = mergedTags.join(", ");
               smsTagWritten = false;
-              updRes = await putCustomer(retryPayload);
+              lastUpdatePayload = retryPayload;
+              updRes = await putCustomer(lastUpdatePayload);
               if (!updRes.ok) {
                 updResBodyText = await updRes.text();
               }
+            }
+          }
+
+          if (
+            !updRes.ok &&
+            updRes.status === 422 &&
+            /metafield/i.test(updResBodyText) &&
+            "metafields" in lastUpdatePayload
+          ) {
+            console.warn("Shopify rejected business metafields; retrying without them:", updResBodyText);
+            const retryPayload = { ...lastUpdatePayload };
+            delete retryPayload.metafields;
+            updRes = await putCustomer(retryPayload);
+            if (!updRes.ok) {
+              updResBodyText = await updRes.text();
             }
           }
 
