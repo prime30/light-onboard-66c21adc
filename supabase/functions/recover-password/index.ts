@@ -2,7 +2,7 @@ import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
 
 // Bumped by every PR that changes this function, so a probe can tell which
 // version is live (GitHub merges do not redeploy functions).
-const FUNCTION_VERSION = "BUYERIP2-20261028";
+const FUNCTION_VERSION = "RETRYAFTER-20261209";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -71,6 +71,29 @@ async function claimResetSend(email: string, cooldown: number, source: string | 
   } catch (e) {
     console.error("RESET_CLAIM_UNAVAILABLE", JSON.stringify({ email, error: e instanceof Error ? e.message : String(e) }));
     return { kind: "unavailable" };
+  }
+}
+
+// Seconds until the cooldown lets another email go out, rounded up to whole
+// minutes so the answer reveals no more than the minute of the last send.
+// Undefined when the row can't be read: the caller then just omits it.
+async function retryAfterSeconds(email: string, cooldown: number, now = Date.now()): Promise<number | undefined> {
+  const url = Deno.env.get("SUPABASE_URL");
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !key) return undefined;
+  try {
+    const res = await fetch(
+      `${url}/rest/v1/reset_email_sends?select=last_sent_at&email=eq.${encodeURIComponent(email)}`,
+      { headers: { apikey: key, Authorization: `Bearer ${key}` } }
+    );
+    if (!res.ok) return undefined;
+    const rows = await res.json();
+    const sentAt = Date.parse(Array.isArray(rows) ? rows[0]?.last_sent_at : "");
+    if (!Number.isFinite(sentAt)) return undefined;
+    const remaining = cooldown - (now - sentAt) / 1000;
+    return Math.min(cooldown, Math.max(60, Math.ceil(remaining / 60) * 60));
+  } catch {
+    return undefined;
   }
 }
 
@@ -242,9 +265,12 @@ Deno.serve(async (req) => {
   if (lookup === "found" && cooldown > 0) {
     const claim = await claimResetSend(email, force ? 0 : cooldown, source);
     if (claim.kind === "recent") {
-      console.log("RESET_RECENTLY_SENT", JSON.stringify({ email, source }));
+      const retryAfter = await retryAfterSeconds(email, cooldown);
+      console.log("RESET_RECENTLY_SENT", JSON.stringify({ email, source, retryAfterSeconds: retryAfter ?? null }));
       return sendSuccess(
-        { sent: false, reason: "recently_sent" },
+        retryAfter === undefined
+          ? { sent: false, reason: "recently_sent" }
+          : { sent: false, reason: "recently_sent", retryAfterSeconds: retryAfter },
         "We just sent you a link. Use the newest email from us."
       );
     }

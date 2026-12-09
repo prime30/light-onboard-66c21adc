@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -27,9 +27,6 @@ import { InAppBrowserNotice } from "./InAppBrowserNotice";
 import { ActivationRecovery } from "./ActivationRecovery";
 import { themeLoginFailureCopy, useThemeLoginResult } from "@/hooks/use-theme-login-result";
 import type { FreshLink } from "@/lib/error-parser";
-
-const RECENTLY_SENT_COPY =
-  "We already emailed you a newer link a few minutes ago. Open the most recent email from us (check spam too). Older emails no longer work.";
 
 type FormState =
   | "form"
@@ -70,6 +67,29 @@ export function ResetPasswordForm({ token, customerId, resetUrl, emailHint }: Re
   // already emailed inside the cooldown, or nothing.
   const [freshLink, setFreshLink] = useState<FreshLink>("none");
   const freshLinkEmail = emailHint ?? getResetEmailHint() ?? null;
+  // Inside the resend cooldown: when a new link can be requested, rounded up
+  // to the whole minute so the shown time is never earlier than the unlock.
+  const [retryAt, setRetryAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const canRequest = retryAt === null || now >= retryAt;
+  const cooldownBodyId = useId();
+  // Phones pause timers in background tabs, so focus and visibility also
+  // re-check the time.
+  useEffect(() => {
+    if (retryAt === null || now >= retryAt) return;
+    const tick = () => setNow(Date.now());
+    const onVisible = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    const timer = window.setTimeout(tick, retryAt - Date.now() + 50);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", tick);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", tick);
+    };
+  }, [retryAt, now]);
   
   const [resetCustomer, setResetCustomer] = useState<{
     firstName: string | null;
@@ -254,15 +274,22 @@ export function ResetPasswordForm({ token, customerId, resetUrl, emailHint }: Re
         setFormState("success");
       }
     } else {
-      const failResult = result as { error: string; statusCode: number; freshLink?: FreshLink };
+      const failResult = result as { error: string; statusCode: number; freshLink?: FreshLink; retryAfterSeconds?: number };
       const errorMsg = failResult.error || "";
-      setFreshLink(
+      const fresh: FreshLink =
         failResult.freshLink ??
-          (errorMsg.includes("emailed you a newer link")
-            ? "recently_sent"
-            : errorMsg.includes("emailed you a fresh link")
-              ? "sent"
-              : "none")
+        (errorMsg.includes("emailed you a newer link")
+          ? "recently_sent"
+          : errorMsg.includes("emailed you a fresh link")
+            ? "sent"
+            : "none");
+      setFreshLink(fresh);
+      const sentAt = Date.now();
+      setNow(sentAt);
+      setRetryAt(
+        fresh === "recently_sent" && failResult.retryAfterSeconds
+          ? Math.ceil((sentAt + failResult.retryAfterSeconds * 1000) / 60000) * 60000
+          : null
       );
       if (errorMsg.includes("expired")) {
         clearResetParams();
@@ -300,20 +327,23 @@ export function ResetPasswordForm({ token, customerId, resetUrl, emailHint }: Re
   }, []);
 
   // Once a fresh link is in their inbox, closing is the next step. Inside the
-  // resend cooldown another request only reaches the cooldown screen, so the
-  // secondary action is dropped; Log In > Forgot password still works.
+  // resend cooldown another request would only hit the cooldown, so "Request a
+  // new link" stays disabled until the time shown in the body text.
   const deadLinkActions = () => {
     const closeLabel = isInIframe ? "Close" : "Back to store";
     const linkEmailed = freshLink === "sent" || freshLink === "recently_sent";
+    const inCooldown = freshLink === "recently_sent" && !canRequest;
+    const requestNewLink = () => {
+      if (inCooldown) return;
+      handleRequestNewLink();
+    };
     const primary = linkEmailed
       ? { label: closeLabel, onClick: handleClose }
-      : { label: "Request a new link", onClick: handleRequestNewLink };
-    const secondary =
-      freshLink === "recently_sent"
-        ? null
-        : linkEmailed
-          ? { label: "Request a new link", onClick: handleRequestNewLink }
-          : { label: closeLabel, onClick: handleClose };
+      : { label: "Request a new link", onClick: requestNewLink };
+    const secondary = linkEmailed
+      ? { label: "Request a new link", onClick: requestNewLink }
+      : { label: closeLabel, onClick: handleClose };
+    const isCooldownScreen = freshLink === "recently_sent";
     return (
       <div className="w-full space-y-2">
         <Button
@@ -322,16 +352,47 @@ export function ResetPasswordForm({ token, customerId, resetUrl, emailHint }: Re
         >
           {primary.label}
         </Button>
-        {secondary && (
-          <Button
-            onClick={secondary.onClick}
-            variant="ghost"
-            className="w-full h-button rounded-full text-foreground/60 hover:text-foreground hover:bg-transparent font-medium text-sm"
-          >
-            {secondary.label}
-          </Button>
+        <Button
+          onClick={secondary.onClick}
+          variant="ghost"
+          disabled={isCooldownScreen && inCooldown}
+          aria-describedby={isCooldownScreen ? cooldownBodyId : undefined}
+          className="w-full h-button rounded-full text-foreground/60 hover:text-foreground hover:bg-transparent font-medium text-sm disabled:opacity-40"
+        >
+          {secondary.label}
+        </Button>
+        {isCooldownScreen && (
+          <>
+            <span className="sr-only" aria-live="polite">
+              {retryAt !== null && canRequest ? "You can request a new link now." : ""}
+            </span>
+            <div className="flex justify-center pt-2">
+              <a
+                href="mailto:hello@dropdeadextensions.com"
+                className="group inline-flex items-center gap-1.5 sm:gap-2.5 min-h-[44px] px-4 rounded-xl bg-transparent border border-foreground/10 hover:border-foreground/20 hover:bg-foreground/5 transition-all duration-300 active:scale-95"
+              >
+                <span className="text-xs font-medium text-foreground/80">Need help?</span>
+                <ArrowUpRight className="w-3 h-3 text-foreground/40 group-hover:text-foreground/70 transition-all duration-300" />
+              </a>
+            </div>
+          </>
         )}
       </div>
+    );
+  };
+
+  const cooldownCopy = () => {
+    const tail =
+      retryAt === null
+        ? "in a few minutes."
+        : canRequest
+          ? "now."
+          : `at ${new Date(retryAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "\u00A0")}.`;
+    return (
+      <span id={cooldownBodyId}>
+        If we emailed you more than once, open the most recent email from us (check spam too). Otherwise you can
+        request a new link {tail}
+      </span>
     );
   };
 
@@ -419,11 +480,11 @@ export function ResetPasswordForm({ token, customerId, resetUrl, emailHint }: Re
         </div>
         <div className="space-y-2">
           <FadeText as="h1" className="font-termina font-medium uppercase text-2xl sm:text-3xl text-foreground leading-[1.1]">
-            {freshLink === "recently_sent" ? "Check your email" : "Link Expired"}
+            Link Expired
           </FadeText>
           <FadeText as="p" className="text-sm sm:text-base text-muted-foreground/70 leading-relaxed">
             {freshLink === "recently_sent" ? (
-              RECENTLY_SENT_COPY
+              cooldownCopy()
             ) : freshLink === "sent" ? (
               <>This link has expired, so we just emailed a fresh one{freshLinkEmail ? <> to <span className="text-foreground/80 break-words">{freshLinkEmail}</span></> : null}. Open the newest email from us. Older ones stop working.</>
             ) : (
@@ -445,13 +506,13 @@ export function ResetPasswordForm({ token, customerId, resetUrl, emailHint }: Re
         </div>
         <div className="space-y-2">
           <FadeText as="h1" className="font-termina font-medium uppercase text-2xl sm:text-3xl text-foreground leading-[1.1]">
-            {freshLink === "none" ? "Invalid link" : "Check your email"}
+            {freshLink === "none" ? "Invalid link" : freshLink === "recently_sent" ? "This link didn't work" : "Check your email"}
           </FadeText>
           <FadeText as="p" className="text-sm sm:text-base text-muted-foreground/70 leading-relaxed">
             {freshLink === "recently_sent" ? (
-              RECENTLY_SENT_COPY
+              cooldownCopy()
             ) : freshLink === "sent" ? (
-              <>This link was already used or replaced by a newer one, so we just emailed a fresh link{freshLinkEmail ? <> to <span className="text-foreground/80 break-words">{freshLinkEmail}</span></> : null}. Open the newest email from us. Older ones stop working.</>
+              <>This link didn't work, so we just emailed you a fresh one{freshLinkEmail ? <> to <span className="text-foreground/80 break-words">{freshLinkEmail}</span></> : null}. Open the newest email from us. Older ones stop working.</>
             ) : (
               "This reset link is invalid or has already been used. Please request a new password reset."
             )}

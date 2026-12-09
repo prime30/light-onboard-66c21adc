@@ -243,8 +243,8 @@ Each function inlines its own helpers in `index.ts` (see `mem/index.md`).
 |----------|---------|
 | `customer-login/` | Storefront password check with throttling; records login outcome reasons |
 | `multipass-login/` | Verifies password, mints a Shopify Multipass login URL |
-| `reset-password/` | Shopify reset via `customerResetByUrl`; dead links self-heal through `recover-password` and report `freshLink` |
-| `recover-password/` | Sends a Shopify reset email (`customerRecover`). One email per address per `RESET_EMAIL_COOLDOWN_SECONDS` (default 600) via `reset_email_sends`; `force` for service-role callers only (PSL-009) |
+| `reset-password/` | Shopify reset via `customerResetByUrl`; dead links self-heal through `recover-password` and report `freshLink` (plus `retryAfterSeconds` inside the cooldown) |
+| `recover-password/` | Sends a Shopify reset email (`customerRecover`). One email per address per `RESET_EMAIL_COOLDOWN_SECONDS` (default 600) via `reset_email_sends`; `force` for service-role callers only (PSL-009). Inside the window it answers `recently_sent` with `retryAfterSeconds` (whole minutes, omitted if the row can't be read) |
 | `activate-account/` | Shopify account activation + storefront sign-in check |
 | `customer-gate/` | Circle/Syndicate SSO eligibility (at least 1 order), and the sign-in "no account" check. Exact `customerByIdentifier` lookup first, search as backup; not found only when both agree. Sign-in records `no_account_precheck` events to `sign-in-history` |
 | `log-reset-landing/` | Logs what arrives on the reset screen |

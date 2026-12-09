@@ -74,10 +74,14 @@ Deno.test("Storefront and Admin both lack an email: success without a Multipass 
   });
 });
 
-for (const [label, recoverReply, freshLink] of [
-  ["sent", { success: true, data: { sent: true } }, "sent"],
-  ["recently_sent", { success: true, data: { sent: false, reason: "recently_sent" } }, "recently_sent"],
-  ["recover-password down", reply.status(503, { success: false }), "none"],
+for (const [label, recoverReply, freshLink, retryAfterSeconds] of [
+  ["sent", { success: true, data: { sent: true } }, "sent", undefined],
+  ["recently_sent", { success: true, data: { sent: false, reason: "recently_sent" } }, "recently_sent", undefined],
+  ["recently_sent with a time", { success: true, data: { sent: false, reason: "recently_sent", retryAfterSeconds: 480 } }, "recently_sent", 480],
+  ["recently_sent with a non-number time", { success: true, data: { sent: false, reason: "recently_sent", retryAfterSeconds: "x" } }, "recently_sent", undefined],
+  ["recently_sent with a negative time", { success: true, data: { sent: false, reason: "recently_sent", retryAfterSeconds: -5 } }, "recently_sent", undefined],
+  ["sent with a stray time", { success: true, data: { sent: true, retryAfterSeconds: 480 } }, "sent", undefined],
+  ["recover-password down", reply.status(503, { success: false }), "none", undefined],
 ] as const) {
   Deno.test(`used link, self-heal ${label}: freshLink ${freshLink}`, async () => {
     const net = setup(rejected("TOKEN_INVALID", "Invalid reset url"), recoverReply);
@@ -86,6 +90,7 @@ for (const [label, recoverReply, freshLink] of [
       const body = await res.json();
       assertEquals(res.status, 400);
       assertEquals(body.freshLink, freshLink);
+      assertEquals(body.retryAfterSeconds, retryAfterSeconds);
       assertMatch(body.errorMessage[0], /^This reset link is invalid or has already been used\./);
       assertEquals(net.to("POST", fn("recover-password"))[0].body, { email: HINT, source: "reset_self_heal" });
     });
@@ -98,6 +103,15 @@ Deno.test("expired link: expired message with a fresh link", async () => {
     const body = await (await call({ resetUrl: RESET_URL, password: "NewPass123", emailHint: HINT })).json();
     assertMatch(body.errorMessage[0], /^This reset link has expired\. We just emailed you a fresh link\./);
     assertEquals(body.freshLink, "sent");
+  });
+});
+
+Deno.test("expired link inside the cooldown carries the time too", async () => {
+  const net = setup(rejected("EXPIRED", "Reset URL has expired"), { success: true, data: { sent: false, reason: "recently_sent", retryAfterSeconds: 300 } });
+  await withFunction("reset-password", net, async ({ call }) => {
+    const body = await (await call({ resetUrl: RESET_URL, password: "NewPass123", emailHint: HINT })).json();
+    assertEquals(body.freshLink, "recently_sent");
+    assertEquals(body.retryAfterSeconds, 300);
   });
 });
 

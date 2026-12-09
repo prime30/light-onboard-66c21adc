@@ -210,6 +210,22 @@
 
 ---
 
+## PSL-014: Dead Newest Reset Link Said "Open the Newest Email"
+
+**Symptom**: Two customers (Nov 2026) opened a reset link seconds after we sent it, and Shopify refused it (`INVALID: Invalid reset url`). The screen said "We already emailed you a newer link a few minutes ago. Open the most recent email from us" with only a Close button. There was no newer email: the one they had opened was the newest. Both reopened the same dead link 2 to 3 times and gave up.
+
+**Root Cause**: The `reset-password` self-heal asked `recover-password` for a fresh link, but the cooldown (PSL-009) answered `recently_sent` because the dead link was itself the email we had just sent. The copy assumed a second email existed.
+
+**Fix**: `recover-password` returns `retryAfterSeconds` with `recently_sent` (time left in the window, rounded up to whole minutes, omitted when `reset_email_sends` can't be read), and `reset-password` relays it on dead-link responses. The reset screen says "This link didn't work. If we emailed you more than once, open the most recent email from us (check spam too). Otherwise you can request a new link at {time}." "Request a new link" stays visible but disabled until that time (a timer, plus focus and visibility checks for phones), with a "Need help?" email link below. Without a time it says "in a few minutes" and the button is enabled. Once the window ends, reopening the dead link triggers a normal self-heal send.
+
+**Why no forced send**: Contract section 4 ("Leave out a second send") and the PSL-009 Key Rule (no forced reset from a customer-facing path). Every extra email kills the previous link.
+
+**Baseline**: In the 60 days before this change, 5 people had a rejected link and 2 of them reset within 24 hours.
+
+**Files**: `supabase/functions/recover-password/index.ts`, `supabase/functions/reset-password/index.ts`, `src/lib/error-parser.ts`, `src/hooks/use-api-client.ts`, `src/components/registration/ResetPasswordForm.tsx`, `e2e/tests/reset-dead-link.e2e.ts`
+
+---
+
 ## Anti-Patterns to Avoid
 
 1. **Never use `opacity-0 animate-fade-in` for initial renders** - causes FOUC. Use it only for elements entering *after* user interaction.

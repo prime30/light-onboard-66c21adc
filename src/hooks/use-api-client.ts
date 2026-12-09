@@ -39,6 +39,7 @@ export function useApiClient() {
           actions: ParsedErrorResponse["actions"];
           statusCode: number;
           freshLink?: ParsedErrorResponse["freshLink"];
+          retryAfterSeconds?: ParsedErrorResponse["retryAfterSeconds"];
         }
     > => {
       try {

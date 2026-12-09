@@ -19,6 +19,7 @@ interface EdgeFunctionErrorResponse {
   errorMessage?: string[];
   actions?: ErrorAction[];
   freshLink?: FreshLink;
+  retryAfterSeconds?: unknown;
 }
 
 /** What reset-password did about a dead link: emailed a new one, one was already sent, or nothing. */
@@ -32,6 +33,12 @@ export interface ParsedErrorResponse {
   actions: ErrorAction[];
   statusCode: number;
   freshLink?: FreshLink;
+  /** With freshLink "recently_sent": seconds until a new link can be requested. */
+  retryAfterSeconds?: number;
+}
+
+function validRetryAfter(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 1 && value <= 86400 ? value : undefined;
 }
 
 /**
@@ -115,11 +122,13 @@ function formatStructuredError(
     message = errorData.message || getGenericErrorMessage(statusCode);
   }
 
+  const retryAfterSeconds = validRetryAfter(errorData.retryAfterSeconds);
   return {
     message,
     actions: errorData.actions || [],
     statusCode,
     ...(errorData.freshLink ? { freshLink: errorData.freshLink } : {}),
+    ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
   };
 }
 
@@ -211,6 +220,7 @@ export async function handleApiResponse<T = unknown>(
       actions: ErrorAction[];
       statusCode: number;
       freshLink?: FreshLink;
+      retryAfterSeconds?: number;
     }
 > {
   if (response.ok) {
@@ -237,6 +247,7 @@ export async function handleApiResponse<T = unknown>(
       actions: errorResponse.actions,
       statusCode: errorResponse.statusCode,
       freshLink: errorResponse.freshLink,
+      retryAfterSeconds: errorResponse.retryAfterSeconds,
     };
   }
 }
