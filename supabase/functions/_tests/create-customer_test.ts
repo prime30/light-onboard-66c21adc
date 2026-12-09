@@ -438,7 +438,7 @@ Deno.test("+1 student with a Canadian area code is still tagged country-ca", asy
   }, HELIUM_ENV);
 });
 
-Deno.test("UK professional: form country UK reaches Helium and Shopify as GB with a +44 phone and the country-uk tag", async () => {
+Deno.test("UK professional: form country UK reaches Helium and Shopify as GB with a +44 phone, the country-uk tag and no SMS consent", async () => {
   const net = signupWorld({ storeAcceptsPassword: true });
   await withFunction("create-customer", net, async ({ call, settle }) => {
     const res = await call(application({
@@ -449,12 +449,16 @@ Deno.test("UK professional: form country UK reaches Helium and Shopify as GB wit
       businessAddress: "10 Downing Street",
       city: "London",
       zipCode: "SW1A 2AA",
+      acceptsMarketing: true,
+      acceptsSmsMarketing: true,
     }));
     assertEquals(res.status, 200, await res.clone().text());
     await settle();
     const address = heliumAddress(net);
     assertEquals(address.country_code, "GB");
     assertEquals(address.phone, "+447911123456");
+    assertEquals(heliumCustomer(net).accepts_sms_marketing, false);
+    assertEquals(smsConsentRows(net).length, 0);
     assert(shopifyTags(net).includes("country-uk"), shopifyTags(net));
     const shopifyAddress = net.to("PUT", admin("customers/42\\.json"))
       .map((c) => (c.body as { customer: { addresses?: Record<string, unknown>[] } }).customer.addresses?.[0])

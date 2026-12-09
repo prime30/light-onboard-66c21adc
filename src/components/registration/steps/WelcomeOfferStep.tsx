@@ -14,7 +14,7 @@ import { dirtyFieldOptions, useForm } from "../context";
 import { PrivacyPolicyContent, TermsOfServiceContent } from "../legal-content";
 import { CountryFlag } from "./ContactBasicsStep";
 import { countryCodes } from "@/data/country-codes";
-import { isEuCountry } from "@/data/locations";
+import { isSmsOptInCountry } from "@/data/locations";
 import { useAutoApproval, useSummaryStepEnabled, useGatedOfferEnabled } from "@/lib/app-settings";
 
 export const WelcomeOfferStep = () => {
@@ -52,10 +52,10 @@ export const WelcomeOfferStep = () => {
   
 
   const phoneValid = toE164(phoneNumber, phoneCountryCode).ok;
-  // No EU SMS program yet (sender, opt-in rules and disclosure are US-only),
-  // so EU phone countries get an email-only opt-in. The server also refuses
-  // SMS consent for EU.
-  const smsAllowed = !isEuCountry(countryCodes.find((c) => c.iso === phoneCountryCode)?.country);
+  // No EU or UK SMS program yet (sender, opt-in rules and disclosure are
+  // US-only), so those phone countries get an email-only opt-in. The server
+  // also refuses SMS consent for them.
+  const smsAllowed = isSmsOptInCountry(countryCodes.find((c) => c.iso === phoneCountryCode)?.country);
   useEffect(() => {
     if (!smsAllowed && acceptsSmsMarketing) setValue("acceptsSmsMarketing", false, dirtyFieldOptions);
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -15,7 +15,7 @@ import { useAutoApproval, useWelcomeOffer, useFounderCallHighVolumeOnly, useFoun
 import { cn } from "@/lib/utils";
 import { formatPhoneNumber } from "@/lib/validations/form-utils";
 import { countryCodes } from "@/data/country-codes";
-import { isEuCountry } from "@/data/locations";
+import { isSmsOptInCountry } from "@/data/locations";
 import { prefetchStep } from "@/lib/step-prefetch";
 import { prefetchSlots, defaultScheduleWindow } from "@/lib/calendly-proxy";
 import { computeFounderCallEligible } from "@/lib/founder-call-eligibility";
@@ -56,8 +56,8 @@ export const SuccessForm = () => {
   // The pro trial code is gated behind BOTH marketing opt-ins captured during
   // registration (texts + email): subscribers see the code, everyone else sees
   // it locked.
-  // EU phone countries have no SMS program, so email alone unlocks for them.
-  const smsAllowed = !isEuCountry(
+  // EU and UK phone countries have no SMS program, so email alone unlocks for them.
+  const smsAllowed = isSmsOptInCountry(
     countryCodes.find((c) => c.iso === (watch("phoneCountryCode") as string | undefined))?.country
   );
   const smsOptedIn = smsAllowed ? watch("acceptsSmsMarketing") === true : true;

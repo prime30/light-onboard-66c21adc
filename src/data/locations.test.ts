@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countries, isEuCountry, isSubdivisionOf, requiresSubdivision } from "./locations";
+import { countries, isEuCountry, isSmsOptInCountry, isSubdivisionOf, requiresSubdivision } from "./locations";
 import { countryCodes } from "./country-codes";
 
 describe("EU countries", () => {
@@ -11,6 +11,10 @@ describe("EU countries", () => {
     expect(eu).not.toContain("EL");
     expect(isEuCountry("de")).toBe(true);
     expect(isEuCountry("UK")).toBe(false);
+    expect(isSmsOptInCountry("US")).toBe(true);
+    expect(isSmsOptInCountry("CA")).toBe(true);
+    expect(isSmsOptInCountry("UK")).toBe(false);
+    expect(isSmsOptInCountry("de")).toBe(false);
   });
 
   it("has a phone dial code for every member state", () => {
