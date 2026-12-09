@@ -2,7 +2,7 @@
 
 ## Overview
 
-This is a production-ready multi-step registration/authentication flow for **Drop Dead Gorgeous**, a wholesale beauty products platform. The codebase features centralized state management, extracted hooks, responsive tablet/mobile design, and full Lovable Cloud integration with database and storage.
+This is a production-ready multi-step registration/authentication flow for **Drop Dead**, a wholesale beauty products platform. The codebase features centralized state management, extracted hooks, responsive tablet/mobile design, and full Lovable Cloud integration with database and storage.
 
 ## ✅ Deployment Status
 
