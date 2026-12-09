@@ -163,6 +163,7 @@
 | `trusted-shopify-url.ts` | Validates Shopify-issued reset / activation URLs |
 | `reset-params.ts` | Durable stash for reset / activation link params |
 | `reset-email-hint.ts` | Remembers the email typed in forgot-password flows |
+| `reset-pending.ts` | One-hour note that this browser asked for a reset link; switches the wrong-password copy |
 | `device-context.ts` | Device / browser snapshot for failure attribution |
 | `in-app-browser.ts` | Detects social in-app webviews |
 | `router-basename.ts` | Runtime router basename (iframe, App Proxy, direct) |

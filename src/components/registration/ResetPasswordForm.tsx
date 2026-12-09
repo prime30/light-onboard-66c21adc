@@ -20,6 +20,7 @@ import {
 import { isTrustedShopifyUrl } from "@/lib/trusted-shopify-url";
 import { withBasename } from "@/lib/router-basename";
 import { getResetEmailHint, clearResetEmailHint } from "@/lib/reset-email-hint";
+import { clearResetPending } from "@/lib/reset-pending";
 import { clearResetParams } from "@/lib/reset-params";
 import { getDeviceContext } from "@/lib/device-context";
 import { InAppBrowserNotice } from "./InAppBrowserNotice";
@@ -147,6 +148,7 @@ export function ResetPasswordForm({ token, customerId, resetUrl, emailHint }: Re
       // so a subsequent reset attempt with a different email isn't
       // contaminated.
       clearResetEmailHint();
+      clearResetPending();
       // Link is single use: drop the stashed params so a later visit without
       // params never replays a consumed token.
       clearResetParams();
@@ -560,7 +562,7 @@ export function ResetPasswordForm({ token, customerId, resetUrl, emailHint }: Re
           as="p"
           className="text-sm sm:text-base text-muted-foreground/70 leading-relaxed"
         >
-          Enter your new password below
+          Choose your new password here, then tap Reset Password. You'll be signed in right after.
         </FadeText>
       </div>
 

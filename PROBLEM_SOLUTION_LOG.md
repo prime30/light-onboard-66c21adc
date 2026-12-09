@@ -196,6 +196,20 @@
 
 ---
 
+## PSL-013: Reset Link Opens in a Different Browser
+
+**Symptom**: A customer (Dec 2026) asked for a reset, "checked the new password with the eyeball", and still got "Incorrect password" again and again. No reset was ever recorded for her.
+
+**Root Cause**: Her reset email opened in Chrome (Gmail on iPhone opens links there), but she shopped and signed in from Safari. She never submitted the reset form in Chrome. Back in Safari, autofill entered her old saved password. Over 60 days, 78 of 253 reset links opened in a different browser from the customer's last sign-in, and 8 of those (10%) never led to a reset, against 3 of 88 (3%) in the same browser. `sign_in_events` shows it: `reset_link_visit` rows with `CriOS` or `GSA/` while the `multipass-login` rows around them are another browser, and no `password_flow` row in between.
+
+**Fix**: The "Check your email" screen says to choose the new password on the page the link opens, even in a different browser. The reset form says "Choose your new password here, then tap Reset Password." `reset-pending.ts` keeps a one-hour note that this browser asked for a link for that email; while it is set, a wrong password shows a message saying the new password only works once it is set on the page the email link opens. The note is cleared on sign-in or reset success.
+
+**Key Rule**: Never assume the reset link opens in the browser that asked for it. Anything stored in that browser (the email hint, the pending note) may be missing on the reset page, and the reset page cannot tell the original browser it is done.
+
+**Files**: `src/lib/reset-pending.ts`, `src/components/registration/steps/SignInForm.tsx`, `src/components/registration/ResetPasswordForm.tsx`, `src/lib/reset-email-hint.ts`
+
+---
+
 ## Anti-Patterns to Avoid
 
 1. **Never use `opacity-0 animate-fade-in` for initial renders** - causes FOUC. Use it only for elements entering *after* user interaction.

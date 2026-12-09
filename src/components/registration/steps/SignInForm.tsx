@@ -28,6 +28,7 @@ import { FormUpdateData, useCustomerLogin } from "@/hooks/messages";
 import { resolveSsoPresentation, isSafeReturnUrl } from "@/lib/sso-context";
 import { checkCustomerGate } from "@/lib/customer-gate";
 import { setResetEmailHint } from "@/lib/reset-email-hint";
+import { clearResetPending, isResetPending, markResetRequested } from "@/lib/reset-pending";
 import { takePendingLogin } from "@/lib/pending-login";
 import { signInPausedMessage } from "@/lib/retry-after";
 import { resolveParentOrigin } from "@/lib/parent-origin";
@@ -87,6 +88,13 @@ const WRONG_PASSWORD_ERROR: LoginErrorState = {
   kind: "wrong_password",
   message: "Incorrect password. Please try again or reset your password.",
 };
+// Shown instead of WRONG_PASSWORD_ERROR when this browser asked for a reset
+// link for the same email in the last hour.
+const RESET_PENDING_WRONG_PASSWORD_ERROR: LoginErrorState = {
+  kind: "wrong_password",
+  message:
+    "Incorrect password. If you just asked for a reset, your new password only starts working after you set it on the page our email link opens. That page may open in a different browser, like Chrome.",
+};
 const RATE_LIMITED_ERROR: LoginErrorState = {
   kind: "rate_limited",
   message: "Too many attempts. Please wait a moment before trying again.",
@@ -124,7 +132,7 @@ function useSignInForm(props: SignInFormProps = {}): UseSignInFormReturn {
   const [searchParams] = useSearchParams();
   const forgotParam = searchParams.get("forgot") === "1";
 
-  const { register, watch, setValue, formState, handleSubmit, setError, clearErrors, subscribe } =
+  const { register, watch, setValue, getValues, formState, handleSubmit, setError, clearErrors, subscribe } =
     useForm<z.Infer<typeof loginSchema>>({
       mode: "onChange",
       defaultValues: {
@@ -222,6 +230,7 @@ function useSignInForm(props: SignInFormProps = {}): UseSignInFormReturn {
         void recordSignInEvent({ ...attemptRef.current, outcome: message.status, code: "reason" in message ? message.reason : undefined });
       }
       if (message.status === "confirmed") {
+        clearResetPending();
         clearSuccessWatchdog();
         setLoginError(null);
         setIsLoginSuccessful(true);
@@ -276,6 +285,7 @@ function useSignInForm(props: SignInFormProps = {}): UseSignInFormReturn {
       }
 
       if (message.status === "success") {
+        clearResetPending();
         setLoginError(null);
         setIsLoginSuccessful(true);
         clearSuccessWatchdog();
@@ -360,12 +370,13 @@ function useSignInForm(props: SignInFormProps = {}): UseSignInFormReturn {
       }
 
       if (message.status === "success") {
+        markResetRequested(getValues("email"));
         setForgotPasswordError(null);
         setResetRecentlySent(message.reason === "recently_sent");
         setIsPasswordReset(true);
       }
     },
-    []
+    [getValues]
   );
 
   const { login, forgotPassword } = useCustomerLogin({
@@ -496,6 +507,7 @@ function useSignInForm(props: SignInFormProps = {}): UseSignInFormReturn {
         if (multipass.kind === "ok" && openMultipassUrl(multipass.url)) {
           // The store page takes a second or two to load: show the success
           // state until it replaces this one.
+          clearResetPending();
           setIsSubmitting(false);
           setIsLoginSuccessful(true);
           return;
@@ -644,6 +656,9 @@ function useSignInForm(props: SignInFormProps = {}): UseSignInFormReturn {
     []
   );
 
+  const shownLoginError =
+    loginError === WRONG_PASSWORD_ERROR && isResetPending(email) ? RESET_PENDING_WRONG_PASSWORD_ERROR : loginError;
+
   return {
     observePassword,
     observePasswordFocus,
@@ -658,7 +673,7 @@ function useSignInForm(props: SignInFormProps = {}): UseSignInFormReturn {
     isLoginSuccessful,
     rememberMe,
     setRememberMe,
-    loginError,
+    loginError: shownLoginError,
     forgotPasswordError,
     switchToForgotPassword,
     sendAnotherResetLink,
@@ -805,7 +820,10 @@ export const SignInForm = () => {
         </div>
 
         <ul className="w-full text-left text-sm text-muted-foreground space-y-2 py-3 px-4 rounded-form bg-muted/50 border border-border">
-          <li>Open the newest email from us and tap the link to choose a new password.</li>
+          <li>
+            Open the newest email from us and tap the link. Choose your new password on the page it opens, even if it
+            opens in a different browser like Chrome.
+          </li>
           <li>Each link works only once, so links in older emails won't work.</li>
           <li>Not there? Check your spam or junk folder.</li>
         </ul>

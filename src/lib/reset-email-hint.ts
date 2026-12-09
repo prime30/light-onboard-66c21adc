@@ -5,8 +5,10 @@
 // scopes - see ResetPasswordForm/ActivateAccountForm fallback paths).
 //
 // sessionStorage scope is intentional: same-browser, same-session only,
-// auto-cleared on tab close. The reset link the user clicks lands in the
-// same browser session that requested it, so the hint is reliably present.
+// auto-cleared on tab close. The hint is often missing: about a third of
+// reset links open in a different browser from the one that asked for them
+// (for example Gmail on iPhone opening links in Chrome), so callers must
+// work without it.
 
 const KEY = "dd:reset-email-hint";
 
