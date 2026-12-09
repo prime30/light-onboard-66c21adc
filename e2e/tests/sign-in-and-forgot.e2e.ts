@@ -36,6 +36,19 @@ test.describe("sign in", () => {
     await expect(app.getByText("Incorrect password. Please try again or reset your password.")).toBeVisible();
   });
 
+  test("wrong password right after asking for a reset says where to set the new one", async ({ harness }) => {
+    harness.fake("customer-gate", FOUND);
+    harness.fake("recover-password", { body: { success: true, data: { sent: true } } });
+    harness.fake("multipass-login", { status: 401, body: { success: false, kind: "invalid_credentials" } });
+    const app = await requestReset(harness);
+    await app.getByRole("button", { name: "Back to login" }).click();
+    await app.getByPlaceholder("you@example.com").fill(EMAIL);
+    await app.locator('input[name="password"]').fill("OldPass123");
+    await app.getByRole("button", { name: "Log In" }).click();
+    await expect(app.getByText(/your new password only starts working after you set it on the page our email link opens/)).toBeVisible();
+    await expect(app.getByRole("button", { name: "Reset your password" })).toBeVisible();
+  });
+
   test("sign-in limit shows how long to wait", async ({ harness }) => {
     harness.fake("customer-gate", FOUND);
     harness.fake("multipass-login", { status: 429, body: { success: false, kind: "rate_limited", retry_after_seconds: 1800 } });
@@ -74,6 +87,7 @@ test.describe("forgot password", () => {
     const app = await requestReset(harness);
     await expect(app.getByRole("heading", { level: 1, name: "Check your email" })).toBeVisible();
     await expect(app.getByText(`We sent a reset link to ${EMAIL}.`)).toBeVisible();
+    await expect(app.getByText(/even if it opens in a different browser like Chrome/)).toBeVisible();
     expect(harness.calls("recover-password")).toEqual([expect.objectContaining({ email: EMAIL, source: "spa_forgot" })]);
   });
 
