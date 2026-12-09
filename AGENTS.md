@@ -1,6 +1,10 @@
 # Agent guide
 
-Registration and sign-in app for Drop Dead Gorgeous, embedded in the Shopify theme via iframe. Two-way synced with Lovable on `main`.
+Registration and sign-in app for Drop Dead (dropdeadextensions.com), embedded in the Shopify theme via iframe. Two-way synced with Lovable on `main`.
+
+## Brand name
+
+The company is **Drop Dead**. Never write "Drop Dead Gorgeous" or "DDG" in UI copy, customer support replies, emails, docs, or sign-offs. Sign customer messages "The Drop Dead team". Support email is hello@dropdeadextensions.com.
 
 ## Rules (always applied)
 
