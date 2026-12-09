@@ -23,6 +23,19 @@ describe("parseErrorResponse", () => {
     expect(parsed.actions).toHaveLength(1);
   });
 
+  it("carries retryAfterSeconds only when it is a sane number", async () => {
+    const parse = (retryAfterSeconds: unknown) =>
+      parseErrorResponse(
+        new Response(JSON.stringify({ success: false, statusCode: 400, freshLink: "recently_sent", retryAfterSeconds }), {
+          status: 400,
+        })
+      );
+    expect((await parse(480)).retryAfterSeconds).toBe(480);
+    for (const bad of ["480", -5, 0, 90000, null]) {
+      expect((await parse(bad)).retryAfterSeconds).toBeUndefined();
+    }
+  });
+
   it("falls back to generic messages for empty bodies", async () => {
     const response = new Response("", { status: 503 });
     const parsed = await parseErrorResponse(response);

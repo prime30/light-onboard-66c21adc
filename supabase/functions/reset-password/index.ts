@@ -2,7 +2,7 @@ import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
 
 // Bumped by every PR that changes this function, so a probe can tell which
 // version is live (GitHub merges do not redeploy functions).
-const FUNCTION_VERSION = "REFUSEDPW-20261106";
+const FUNCTION_VERSION = "RETRYAFTER-20261209";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -272,25 +272,34 @@ type FailureDevice = {
 // so the newest email in their inbox always works. recover-password enforces
 // the one-email-per-window cooldown, so a repeat tap does not kill the link
 // that was just sent.
-async function sendFreshResetLink(email: string | null | undefined): Promise<"sent" | "recently_sent" | "failed"> {
+type FreshLinkResult = { outcome: "sent" | "recently_sent" | "failed"; retryAfterSeconds?: number };
+
+async function sendFreshResetLink(email: string | null | undefined): Promise<FreshLinkResult> {
   const normalized = (email || "").trim().toLowerCase();
-  if (!normalized) return "failed";
+  if (!normalized) return { outcome: "failed" };
   const url = Deno.env.get("SUPABASE_URL");
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!url || !key) return "failed";
+  if (!url || !key) return { outcome: "failed" };
   try {
     const res = await fetch(`${url}/functions/v1/recover-password`, {
       method: "POST",
       headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({ email: normalized, source: "reset_self_heal" }),
     });
-    const json = await res.json().catch(() => null) as { data?: { sent?: boolean; reason?: string } } | null;
+    const json = await res.json().catch(() => null) as
+      | { data?: { sent?: boolean; reason?: string; retryAfterSeconds?: unknown } }
+      | null;
     const outcome = !res.ok ? "failed" : json?.data?.reason === "recently_sent" ? "recently_sent" : "sent";
-    console.log("RESET_FRESH_LINK_SENT", JSON.stringify({ ok: res.ok, status: res.status, outcome }));
-    return outcome;
+    const raw = json?.data?.retryAfterSeconds;
+    const retryAfterSeconds =
+      outcome === "recently_sent" && typeof raw === "number" && Number.isFinite(raw) && raw >= 1 && raw <= 86400
+        ? raw
+        : undefined;
+    console.log("RESET_FRESH_LINK_SENT", JSON.stringify({ ok: res.ok, status: res.status, outcome, retryAfterSeconds: retryAfterSeconds ?? null }));
+    return { outcome, retryAfterSeconds };
   } catch (err) {
     console.error("RESET_FRESH_LINK_ERROR", err instanceof Error ? err.message : String(err));
-    return "failed";
+    return { outcome: "failed" };
   }
 }
 
@@ -637,8 +646,12 @@ Deno.serve(async (req) => {
       // Self-heal dead links by emailing a fresh one. Every new email kills the
       // previous link; recover-password's cooldown answers "recently_sent"
       // instead of sending again, so a repeat tap keeps the newest link alive.
-      const fresh = isDeadLink ? await sendFreshResetLink(emailHint) : "failed";
+      const freshResult: FreshLinkResult = isDeadLink ? await sendFreshResetLink(emailHint) : { outcome: "failed" };
+      const fresh = freshResult.outcome;
       const freshLink = fresh === "failed" ? "none" : fresh;
+      const freshExtras = freshResult.retryAfterSeconds === undefined
+        ? { freshLink }
+        : { freshLink, retryAfterSeconds: freshResult.retryAfterSeconds };
       const freshNote = fresh === "sent"
         ? " We just emailed you a fresh link. Open the newest email from us, older ones stop working."
         : fresh === "recently_sent"
@@ -649,12 +662,12 @@ Deno.serve(async (req) => {
       if (isExpired) {
         return sendError(400, [
           `This reset link has expired.${freshNote}`,
-        ], "Link expired", { freshLink });
+        ], "Link expired", freshExtras);
       }
       if (isDeadLink) {
         return sendError(400, [
           `This reset link is invalid or has already been used.${freshNote}`,
-        ], "Invalid reset link", { freshLink });
+        ], "Invalid reset link", freshExtras);
       }
       if (code === "PASSWORD_STARTS_OR_ENDS_WITH_WHITESPACE") {
         return sendError(400, ["Password cannot start or end with whitespace."], "Invalid password");

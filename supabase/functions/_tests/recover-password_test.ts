@@ -33,6 +33,43 @@ Deno.test("inside the cooldown: recently_sent, Shopify never asked to send", asy
   });
 });
 
+for (const [label, secondsAgo, expected] of [
+  ["sent 100 s ago", 100, 540],
+  ["sent 590 s ago", 590, 60],
+  ["sent 1 s ago", 1, 600],
+] as const) {
+  Deno.test(`inside the cooldown, ${label}: retryAfterSeconds ${expected}`, async () => {
+    const net = setup({ claim: null });
+    net.on("GET", rest("reset_email_sends"), [{ last_sent_at: new Date(Date.now() - secondsAgo * 1000).toISOString() }]);
+    await withFunction("recover-password", net, async ({ call }) => {
+      const body = await (await call({ email: EMAIL })).json();
+      assertEquals(body.data, { sent: false, reason: "recently_sent", retryAfterSeconds: expected });
+    });
+  });
+}
+
+Deno.test("inside the cooldown, email with +: the row read is URL-encoded", async () => {
+  const net = setup({ claim: null });
+  net.on("GET", rest("reset_email_sends"), [{ last_sent_at: new Date().toISOString() }]);
+  await withFunction("recover-password", net, async ({ call }) => {
+    await call({ email: "pat+shop@example.com" });
+    const read = net.to("GET", rest("reset_email_sends"))[0];
+    assertEquals(read.url.search.includes("email=eq.pat%2Bshop%40example.com"), true);
+  });
+});
+
+Deno.test("inside the cooldown, row read fails or is empty: field omitted, still 200", async () => {
+  for (const rows of [reply.status(500, { message: "x" }), []]) {
+    const net = setup({ claim: null });
+    net.on("GET", rest("reset_email_sends"), rows);
+    await withFunction("recover-password", net, async ({ call }) => {
+      const res = await call({ email: EMAIL });
+      assertEquals(res.status, 200);
+      assertEquals((await res.json()).data, { sent: false, reason: "recently_sent" });
+    });
+  }
+});
+
 Deno.test("sent: the claim is kept so a second request inside the window is refused", async () => {
   const net = setup();
   await withFunction("recover-password", net, async ({ call }) => {
