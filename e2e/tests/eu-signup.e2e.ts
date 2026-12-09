@@ -221,6 +221,30 @@ test.describe("UK signup", () => {
     expect(data.qualification).toBeTruthy();
   });
 
+  test("UK applicant gets the email-only opt-in and never sends SMS consent", async ({ harness, page }) => {
+    harness.fake("public-app-flags", { body: { ...SHORT_FLOW.body, welcomeOfferStepEnabled: true } });
+    harness.fake("check-email", { body: { exists: false } });
+    harness.fake("check-phone", { body: { valid: true, inUse: false } });
+    harness.fake("create-customer", { body: { success: true, data: {} } });
+    await geo(page, "GB");
+    const app = await harness.open("/auth");
+    await fillUkContact(app, /Licensed stylist/);
+    await app.getByRole("button", { name: /^Continue/ }).click();
+
+    await expect(app.getByText("Email me when I'm approved to shop & with pro-only deals")).toBeVisible();
+    await expect(app.getByText(/Text me when I'm approved/)).toHaveCount(0);
+    await app.getByText("Email me when I'm approved to shop & with pro-only deals").click();
+    await app.getByRole("button", { name: /^Continue/ }).last().click();
+    await app.locator("#password").fill("Sturdy-Pass-2026");
+    await app.locator("#confirmPassword").fill("Sturdy-Pass-2026");
+    await app.getByRole("button", { name: /^(Continue|Submit application|Create account)/ }).last().click();
+
+    await expect.poll(() => harness.calls("create-customer").length, { timeout: 20_000 }).toBeGreaterThan(0);
+    const data = (harness.calls("create-customer")[0] as { data: Record<string, unknown> }).data;
+    expect(data.acceptsMarketing).toBe(true);
+    expect(data.acceptsSmsMarketing).not.toBe(true);
+  });
+
   test("a number check-phone calls invalid is stopped on contact basics", async ({ harness, page }) => {
     const app = await openSignup(harness, page, "GB");
     harness.fake("check-phone", { body: { valid: false, inUse: false } });

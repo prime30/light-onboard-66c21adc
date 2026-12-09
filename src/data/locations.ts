@@ -157,6 +157,11 @@ export function isEuCountry(code: string | null | undefined): boolean {
   return getCountry(code)?.group === "eu";
 }
 
+/** The SMS program (sender, opt-in wording) is US-only; EU and UK numbers get an email-only opt-in. */
+export function isSmsOptInCountry(code: string | null | undefined): boolean {
+  return !isEuCountry(code) && (code ?? "").toUpperCase() !== "UK";
+}
+
 /** True when the country has a subdivision list the applicant must pick from. Unknown codes are false. */
 export function requiresSubdivision(code: string | null | undefined): boolean {
   return (getCountry(code)?.subdivisions.length ?? 0) > 0;

@@ -5,7 +5,7 @@ import { parsePhoneNumberFromString } from "npm:libphonenumber-js@1.11.0";
 // CORS headers
 // Bumped by every PR that changes this function, so a probe can tell which
 // version is live (GitHub merges do not redeploy functions).
-const FUNCTION_VERSION = "BIZMETA-20261208";
+const FUNCTION_VERSION = "UKSMS-20261209";
 
 // EU member states. Keep in sync with the `group: "eu"` entries in
 // src/data/locations.ts (edge functions cannot import src/).
@@ -2121,9 +2121,9 @@ Deno.serve(async (req: Request) => {
     customer.province_code = "";
   }
 
-  // No EU SMS program yet: the sender, opt-in rules and the logged
-  // disclosure are US-only, so EU applicants never get SMS consent.
-  if (isEuApplicant) customer.accepts_sms_marketing = false;
+  // No EU or UK SMS program yet: the sender, opt-in rules and the logged
+  // disclosure are US-only, so those applicants never get SMS consent.
+  if (isEuApplicant || resolvedCountryCode === "GB" || dial === "+44") customer.accepts_sms_marketing = false;
 
   // AU landline area codes map to a state. Mobiles (04x) are nationwide and
   // carry no state signal, so those stay blank for manual review.
